@@ -1,0 +1,162 @@
+#+title: org-media-preview
+
+Temporary Org previews for remote media links.
+
+* What it does
+
+=org-media-preview= adds preview support for HTTP(S) media links in Org buffers.
+
+- Image links are fetched into memory and displayed as temporary overlays.
+- Video links show a thumbnail when possible, or a temporary play placeholder.
+- Video playback is delegated to an external player such as =mpv=.
+- Duplicate in-flight image requests are shared, and successful image and
+  =yt-dlp= metadata results are cached in memory for the current Emacs session.
+- The package does not save image or video media files.
+
+This is intentionally different from packages such as =org-download=: the goal
+is inspection, not capture.
+
+* Requirements
+
+- Emacs 29.1 or newer.
+- Org 9.6 or newer. Org 9.8's =org-link-preview= integration is supported.
+- Optional: =mpv= for video playback.
+- Optional: =ffmpeg= for thumbnails from direct video URLs.
+- Optional: =yt-dlp= for thumbnails from video page URLs such as YouTube.
+
+* Installation
+
+Clone or keep the directory somewhere on your =load-path=:
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/repos/org-media-preview")
+(require 'org-media-preview)
+#+end_src
+
+Enable automatic integration with Org link previews:
+
+#+begin_src emacs-lisp
+(org-media-preview-mode 1)
+#+end_src
+
+* Usage
+
+Use normal Org links:
+
+#+begin_src org
+[[https://example.com/image.jpg]]
+
+[[https://example.com/video.mp4]]
+
+[[https://www.youtube.com/watch?v=VIDEO_ID]]
+
+[[https://t.co/SHORTCODE]]
+#+end_src
+
+Known video pages, including YouTube, Twitter/X, =t.co= short links, Vimeo, and
+Bilibili, are previewed through =yt-dlp= when it is available.
+
+Commands:
+
+- =M-x org-media-preview-at-point=: preview the HTTP(S) link at point. When
+  point is not on a link, this falls back to an HTTP(S) URL on the current line
+  or the current Org entry's =URL= property. Previewing one URL does not clear
+  other previews in the same entry.
+- =M-x org-media-preview-buffer=: preview recognized media links in the current
+  buffer. By default this only fills missing previews and keeps existing
+  previews. With a prefix argument, it clears current previews first and probes
+  unknown HTTP(S) links with HEAD requests.
+  This includes Org links, plain HTTP(S) URLs such as URLs inside HTML export
+  blocks, Markdown image syntax, =srcset= attributes, HTML meta tags, and each
+  heading's =URL= property when present.
+- =M-x org-media-preview-clear=: remove temporary previews. With an active
+  region, only previews in that region are removed; otherwise all previews
+  created by the package are removed.
+- =M-x org-media-preview-diagnose=: report local image and helper command
+  support.
+- =M-x org-media-preview-diagnose-at-point=: report the most recent preview
+  status for the URL at point.
+- =M-x org-media-preview-play-at-point=: play the URL at point using =mpv= or your configured player.
+
+When =org-media-preview-mode= is enabled, =M-x org-link-preview= can also preview
+recognized =http= and =https= media links through Org's native preview
+framework. If point is on an entry with a =URL= property rather than an Org
+link, =org-link-preview= falls back to that property.
+
+* Configuration
+
+#+begin_src emacs-lisp
+(setq org-media-preview-max-width 400
+      org-media-preview-max-height 400
+      org-media-preview-max-concurrent-requests 4
+      org-media-preview-max-concurrent-processes 2
+      org-media-preview-show-progress t
+      org-media-preview-request-timeout 10
+      org-media-preview-process-timeout 20
+      org-media-preview-retry-count 1
+      org-media-preview-retry-delay 1
+      org-media-preview-video-player "mpv"
+      org-media-preview-video-player-args nil
+      org-media-preview-enable-video-thumbnails t
+      org-media-preview-video-thumbnail-play-overlay t)
+#+end_src
+
+Previews are inserted as temporary read-only lines below the Org link, so the
+original link text remains visible and keyboard navigation can move onto the
+preview itself. These temporary lines are removed by =org-media-preview-clear=
+and are cleared automatically before saving the buffer. Image and video
+thumbnail previews are capped by =org-media-preview-max-width= and
+=org-media-preview-max-height=. Video thumbnails display the cover image
+returned by the video service with a centered play mark when SVG image support
+is available.
+
+By default, automatic buffer previews only inspect URLs that look like media by
+extension or known video host. For extensionless image links, use
+=org-media-preview-at-point=, or enable probing:
+
+#+begin_src emacs-lisp
+(setq org-media-preview-probe-unknown-links t)
+#+end_src
+
+Probing uses HEAD requests and can touch many URLs when previewing a whole
+buffer, so it is disabled by default.
+
+Batch previews use small queues so a large buffer does not start every network
+request or helper process at once. Progress is reported in =*Messages*= while
+=org-media-preview-buffer= is running. Set =org-media-preview-show-progress= to
+=nil= to silence those messages.
+
+Transient timeouts are retried conservatively. By default, image requests,
+=yt-dlp= thumbnail discovery, and =ffmpeg= direct-video thumbnail extraction
+retry once after =org-media-preview-retry-delay= seconds. Set
+=org-media-preview-retry-count= to =0= to disable automatic retries.
+
+When a video preview does not produce a thumbnail, enable debug logging and
+check =*Messages*=, or run =M-x org-media-preview-diagnose-at-point= on the URL:
+
+#+begin_src emacs-lisp
+(setq org-media-preview-debug t)
+#+end_src
+
+* Boundaries
+
+Video is not played inside the Org buffer. Emacs displays a thumbnail or play
+placeholder, then delegates playback to an external player. This keeps the
+implementation reliable and avoids storing media files in the Org tree.
+
+Only public URLs that do not require login, cookies, DRM, or browser-specific
+verification are expected to work.
+
+* Development
+
+Run tests:
+
+#+begin_src shell
+emacs --batch -L . -L test -l test/org-media-preview-test.el -f ert-run-tests-batch-and-exit
+#+end_src
+
+Byte-compile:
+
+#+begin_src shell
+emacs --batch -L . -f batch-byte-compile org-media-preview.el
+#+end_src
